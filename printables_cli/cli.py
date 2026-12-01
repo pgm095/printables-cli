@@ -7,9 +7,10 @@ import json
 import sys
 from pathlib import Path
 
+import httpx
 from playwright.sync_api import sync_playwright
 
-from . import api, manifest, publicar, session
+from . import api, manifest, public, publicar, session
 
 OK, USO, SESION, FALLO = 0, 2, 3, 4
 TIPOS = {"stls": "stl", "gcodes": "gcode", "slas": "sla", "otherFiles": "other"}
@@ -75,8 +76,63 @@ def cmd_list(a) -> int:
     return _con_api(run)
 
 
+def _public(a, *, downloading):
+    try:
+        mid = api.id_modelo(a.modelo)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return USO
+    try:
+        with httpx.Client(timeout=30, headers={"User-Agent": "printables-cli/0.1.0"}) as client:
+            title, rows = public.files(client, mid)
+            if not downloading:
+                if a.json:
+                    print(json.dumps({"id": mid, "name": title, "files": [
+                        {k: v for k, v in row.items() if k != "api_type"} for row in rows
+                    ]}, ensure_ascii=False))
+                else:
+                    print(title)
+                    for row in rows:
+                        size = row["fileSize"]
+                        print(f"{row['id']}  {row['type'].upper()}  {size} B  {row['name']}")
+                return OK
+            if a.file is not None or a.id is not None:
+                rows = [row for row in rows if
+                        (row["name"] == a.file if a.file is not None else str(row["id"]) == a.id)]
+                if len(rows) != 1:
+                    print("Select one listed file with --id or an unambiguous exact name with --file.", file=sys.stderr)
+                    return USO
+            if not rows:
+                raise public.PublicError("No public STL or 3MF files")
+            if len({row["name"] for row in rows}) != len(rows):
+                raise public.PublicError("Duplicate file names. Select a file with --id.")
+            dest = Path(a.dest or f"printables-{mid}").expanduser()
+            dest.mkdir(parents=True, exist_ok=True)
+            for row in rows:
+                public.download(client, mid, row, dest)
+                print(f"  ✓ {row['name']}")
+            print(f"{len(rows)} files in {dest}")
+            return OK
+    except (public.PublicError, OSError) as e:
+        print(f"Printables error: {e}", file=sys.stderr)
+        return FALLO
+
+
+def cmd_files(a):
+    return _public(a, downloading=False)
+
+
 def cmd_download(a) -> int:
-    mid = api.id_modelo(a.modelo)
+    if a.public:
+        return _public(a, downloading=True)
+    if a.file is not None or a.id is not None:
+        print("--file and --id require --public.", file=sys.stderr)
+        return USO
+    try:
+        mid = api.id_modelo(a.modelo)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return USO
     dest = Path(a.dest or f"printables-{mid}").expanduser()
     dest.mkdir(parents=True, exist_ok=True)
 
@@ -253,9 +309,17 @@ def main(argv=None) -> int:
     s.add_argument("--json", action="store_true", help="machine-readable output"); s.set_defaults(fn=cmd_whoami)
     s = sub.add_parser("list", help="list your published models")
     s.add_argument("--json", action="store_true", help="machine-readable output"); s.set_defaults(fn=cmd_list)
+    s = sub.add_parser("files", help="list public STL and 3MF files without Chrome")
+    s.add_argument("modelo", help="model URL or ID")
+    s.add_argument("--json", action="store_true", help="machine-readable output")
+    s.set_defaults(fn=cmd_files)
     s = sub.add_parser("download", help="download the files of a model")
     s.add_argument("modelo", help="model URL or ID")
     s.add_argument("--dest", help="destination folder (default: printables-<id>)")
+    s.add_argument("--public", action="store_true", help="download without Chrome or login")
+    selection = s.add_mutually_exclusive_group()
+    selection.add_argument("--file", help="select a public file by exact name")
+    selection.add_argument("--id", help="select a public file by ID")
     s.set_defaults(fn=cmd_download)
     s = sub.add_parser("publish", help="create a model from a folder with modelo.toml (publishes by default)")
     s.add_argument("carpeta", metavar="folder", help="folder with modelo.toml, descripcion.md, files and photos")

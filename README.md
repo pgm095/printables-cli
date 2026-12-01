@@ -6,7 +6,7 @@ Command line client for [Printables](https://www.printables.com): check your ses
 
 - This project is **not official** and is not affiliated with, endorsed by or sponsored by Prusa Research or Printables.
 - It uses the **internal, undocumented GraphQL API** of the Printables website, with your own account. It can break at any time if Printables changes its site.
-- It is meant for managing **your own** models. Do not use it for bulk downloads or scraping. Respect the Printables terms of service and the license of every model you download.
+- Use signed-in operations to manage **your own** models. Public listing and download only work for files Printables makes available anonymously. Do not use it for bulk downloads or scraping. Respect the Printables terms of service and the license of every model you download.
 - Use it at your own risk. See [LICENSE](LICENSE).
 
 ## Why it attaches to a normal Chrome
@@ -15,7 +15,7 @@ Printables is behind Cloudflare, which blocks browsers launched by automation to
 
 ## Install
 
-Requires Python 3.12 or 3.13, [uv](https://docs.astral.sh/uv/) and Google Chrome. The CLI only attaches to your Chrome, so no Playwright browser download is needed.
+Requires Python 3.12 or 3.13 and [uv](https://docs.astral.sh/uv/). Only signed-in operations need Google Chrome. The CLI attaches to Chrome, so no Playwright browser download is needed.
 
 ```sh
 git clone https://github.com/pgm095/printables-cli
@@ -56,7 +56,12 @@ Environment variables: `PRINTABLES_CDP_PORT` (default `9333`) and `PRINTABLES_CL
 printables login                     # open the dedicated Chrome if it is not running
 printables whoami                    # check the logged-in user
 printables list                      # list your published models (--json available)
-printables download https://www.printables.com/model/123456 --dest ./model
+printables download https://www.printables.com/model/123456 --dest ./model  # signed in
+printables files https://www.printables.com/model/123456                   # anonymous
+printables files 123456 --json
+printables download https://www.printables.com/model/123456 --public --dest ./model
+printables download https://www.printables.com/model/123456 --public --file "part.3mf"
+printables download https://www.printables.com/model/123456 --public --id 987654
 
 # Publish from a folder with modelo.toml + descripcion.md
 printables publish my-model --dry-run   # validate and show the plan, touch nothing
@@ -68,6 +73,8 @@ printables update 123456 --folder my-model --description   # title, summary, des
 printables update 123456 --folder my-model --files --photos
 printables update 123456 --publish                          # publish a reviewed draft
 ```
+
+The public commands do not open Chrome or use your session. `files` lists STL/3MF names, IDs and sizes in bytes. `download --public` downloads all those files unless you select one by exact name or ID. It does not fall back to signed-in access.
 
 English flags and the original Spanish ones are both accepted: `--draft`/`--borrador`, `--publish`/`--publicar`, `--description`/`--descripcion`, `--files`/`--archivos`, `--photos`/`--fotos`, `--folder`/`--carpeta`. `--dry-run` and `--json` are available on `publish` and `update`. Machine-readable (`--json`) output keys are in Spanish.
 
